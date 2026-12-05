@@ -1,0 +1,124 @@
+
+name: Daily NBA MVP Prediction Pipeline
+
+on:
+  schedule:
+    - cron: "0 13 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nba-daily-pipeline
+  cancel-in-progress: false
+
+jobs:
+  daily-pipeline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Verify model and training files
+        run: |
+          test -s output/random_forest.joblib
+          test -s model/data_for_model/train.csv
+
+      - name: Remove old output files
+        run: |
+          rm -f data/daily_data/final.csv
+          rm -f output/predictions.csv
+
+      - name: Extract and transform NBA data
+        run: python -m API.transform_api_data
+
+      - name: Generate MVP predictions
+        run: python -m API.load_api_data
+
+      - name: Validate generated CSV files
+        run: |
+          python - <<'PY'
+          import pandas as pd
+          import numpy as np
+
+          from API.load_api_data import FEATURES
+
+          final = pd.read_csv("data/daily_data/final.csv")
+          predictions = pd.read_csv("output/predictions.csv")
+
+          assert not final.empty, "Final CSV is empty"
+          assert not predictions.empty, "Predictions CSV is empty"
+
+          missing = set(FEATURES) - set(final.columns)
+          assert not missing, f"Missing features: {missing}"
+
+          assert final["PLAYER_ID"].is_unique, "Duplicate players"
+
+          assert len(final) == len(predictions), \
+              "Player count mismatch"
+
+          assert final["PLAYER_ID"].equals(
+              predictions["PLAYER_ID"]
+          ), "Player ID mismatch"
+
+          assert "predicted_award_share" in predictions.columns, \
+              "Prediction column missing"
+
+          assert np.isfinite(
+              predictions["predicted_award_share"]
+          ).all(), "Invalid predictions"
+
+          print(f"Final dataset: {len(final)} players")
+          print(f"Predictions: {len(predictions)} players")
+
+          print("\nTop 10 MVP candidates:")
+          print(
+              predictions.nlargest(
+                  10, "predicted_award_share"
+              )[["player", "predicted_award_share"]]
+              .to_string(index=False)
+          )
+
+          print("\nAll validation checks passed.")
+          PY
+
+      - name: Commit and push updated CSV files
+        run: |
+          git config user.name "NBA Pipeline Bot"
+          git config user.email "nba-pipeline@users.noreply.github.com"
+
+          git add data/daily_data/final.csv
+          git add output/predictions.csv
+
+          if git diff --cached --quiet; then
+            echo "No changes detected."
+          else
+            git commit -m "Update NBA MVP predictions - $(date -u +'%Y-%m-%d')"
+            git push origin main
+          fi
+
+      - name: Generate execution summary
+        run: |
+          echo "## NBA MVP Daily Pipeline" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Status: Successful" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Execution time: $(date -u)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Extraction: Completed" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Transformation: Completed" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Prediction: Completed" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Validation: Passed" >> "$GITHUB_STEP_SUMMARY"
