@@ -29,6 +29,9 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+          
+      - name: Check NBA API version
+        run: python -m pip show nba_api
 
       - name: Install dependencies
         run: |
@@ -46,6 +49,8 @@ jobs:
           rm -f output/predictions.csv
 
       - name: Extract and transform NBA data
+        env:
+          NBA_API_PROXY: ${{ secrets.NBA_API_PROXY }}
         run: python -m API.transform_api_data
 
       - name: Generate MVP predictions
