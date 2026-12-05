@@ -4,6 +4,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 import time
 from requests.exceptions import Timeout, ConnectionError
+import os
 
 import pandas as pd
 from nba_api.stats.endpoints import LeagueDashPlayerStats
@@ -38,7 +39,8 @@ def fetch_player_stats(
                 season_type_all_star="Regular Season",
                 measure_type_detailed_defense=measure_type,
                 per_mode_detailed="PerGame",
-                timeout=120,
+                timeout=60,
+                proxy=os.getenv("NBA_API_PROXY")
             )
 
             break
