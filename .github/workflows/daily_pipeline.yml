@@ -1,0 +1,90 @@
+
+name: Daily NBA MVP Prediction Pipeline
+
+on:
+  schedule:
+    - cron: "0 13 * * *"
+
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nba-daily-pipeline
+  cancel-in-progress: false
+
+jobs:
+  daily-pipeline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Extract NBA API data
+        run: python API/extract_api_data.py
+
+      - name: Transform NBA API data
+        run: python API/transform_api_data.py
+
+      - name: Generate MVP predictions
+        run: python API/load_api_data.py
+
+      - name: Validate output files
+        run: |
+          python - <<'PY'
+          import pandas as pd
+
+          files = [
+              "data/daily_data/final.csv",
+              "output/predictions.csv"
+          ]
+
+          for file in files:
+              df = pd.read_csv(file)
+
+              if df.empty:
+                  raise ValueError(f"{file} is empty")
+
+              print(f"{file}: {len(df)} rows")
+              print(df.head())
+
+          print("Output validation successful")
+          PY
+
+      - name: Commit and push updated data
+        run: |
+          git config user.name "NBA Pipeline Bot"
+          git config user.email "nba-pipeline@users.noreply.github.com"
+
+          git add data/daily_data/final.csv
+          git add output/predictions.csv
+
+          if git diff --cached --quiet; then
+            echo "No changes detected"
+          else
+            git commit -m "Update NBA MVP predictions - $(date -u +'%Y-%m-%d')"
+            git push origin main
+          fi
+
+      - name: Pipeline execution summary
+        run: |
+          echo "## NBA MVP Pipeline" >> "$GITHUB_STEP_SUMMARY"
+          echo "Pipeline completed successfully." >> "$GITHUB_STEP_SUMMARY"
+          echo "Execution time: $(date -u)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Final data and predictions validated." >> "$GITHUB_STEP_SUMMARY"
