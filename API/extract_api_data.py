@@ -2,6 +2,8 @@ import json
 from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
+import time
+from requests.exceptions import Timeout, ConnectionError
 
 import pandas as pd
 from nba_api.stats.endpoints import LeagueDashPlayerStats
@@ -22,13 +24,34 @@ def fetch_player_stats(
     run_date: date,
 ) -> pd.DataFrame:
     """Fetch one stats type, archive its response, and return its DataFrame."""
-    response = LeagueDashPlayerStats(
-        season=SEASON,
-        season_type_all_star="Regular Season",
-        measure_type_detailed_defense=measure_type,
-        per_mode_detailed="PerGame",
-        timeout=60,
-    )
+    
+    for attempt in range(3):
+        try:
+            print(
+                f"Fetching {endpoint_name} stats "
+                f"- Attempt {attempt + 1}/3",
+                flush=True
+            )
+
+            response = LeagueDashPlayerStats(
+                season=SEASON,
+                season_type_all_star="Regular Season",
+                measure_type_detailed_defense=measure_type,
+                per_mode_detailed="PerGame",
+                timeout=120,
+            )
+
+            break
+
+        except (Timeout, ConnectionError) as e:
+            print(f"API request failed: {e}", flush=True)
+
+            if attempt == 2:
+                raise
+
+            wait_time = 15 * (2 ** attempt)
+            print(f"Retrying in {wait_time} seconds")
+            time.sleep(wait_time)
 
     raw_path = (
         RAW_DATA_DIR
