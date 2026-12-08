@@ -40,21 +40,28 @@ st.markdown(
     """
     <style>
     :root {
-        --ink: #edf2f7;
-        --muted: #9ba8b7;
-        --panel: #151d28;
-        --line: rgba(255, 255, 255, 0.09);
-        --orange: #f28c45;
-        --blue: #70b7d8;
+        color-scheme: light;
+        --ink: #1b2735;
+        --muted: #627184;
+        --panel: #ffffff;
+        --line: rgba(27, 39, 53, 0.12);
+        --orange: #bd5715;
+        --blue: #287da3;
     }
     .stApp {
         background:
-            radial-gradient(ellipse at 82% 0%, rgba(42, 91, 123, 0.20), transparent 34%),
-            #0d131b;
+            radial-gradient(ellipse at 82% 0%, rgba(40, 125, 163, 0.10), transparent 34%),
+            #f4f7fb;
         color: var(--ink);
     }
+    [data-testid="stAppViewContainer"] {
+        background: transparent;
+    }
+    [data-testid="stHeader"] {
+        background: rgba(255, 255, 255, 0.82);
+    }
     [data-testid="stSidebar"] {
-        background: #101720;
+        background: #ffffff;
         border-right: 1px solid var(--line);
     }
     [data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p {
@@ -63,6 +70,10 @@ st.markdown(
     h1, h2, h3 {
         color: var(--ink);
         letter-spacing: -0.035em;
+    }
+    [data-testid="stNumberInput"] input {
+        background: #ffffff;
+        color: var(--ink);
     }
     [data-testid="stMetric"] {
         background: var(--panel);
@@ -82,12 +93,12 @@ st.markdown(
         margin-bottom: 0.6rem;
     }
     .hero {
-        border: 1px solid rgba(242, 140, 69, 0.28);
+        border: 1px solid rgba(189, 87, 21, 0.22);
         border-radius: 22px;
         padding: clamp(24px, 5vw, 52px);
         background:
-            radial-gradient(circle at 88% 20%, rgba(112, 183, 216, 0.16), transparent 27%),
-            linear-gradient(125deg, #1a2633 0%, #131b25 72%);
+            radial-gradient(circle at 88% 20%, rgba(40, 125, 163, 0.10), transparent 27%),
+            linear-gradient(125deg, #ffffff 0%, #f1f5fa 72%);
         margin: 0.6rem 0 1.5rem;
     }
     .hero h1 {
@@ -97,7 +108,7 @@ st.markdown(
     }
     .hero p {
         max-width: 760px;
-        color: #b8c5d2;
+        color: #526174;
         font-size: 1.05rem;
         line-height: 1.7;
         margin: 0;
@@ -106,7 +117,7 @@ st.markdown(
         height: 100%;
         border: 1px solid var(--line);
         border-radius: 16px;
-        background: rgba(21, 29, 40, 0.9);
+        background: rgba(255, 255, 255, 0.92);
         padding: 20px;
     }
     .panel .number {
@@ -127,8 +138,8 @@ st.markdown(
     }
     .note {
         border-left: 3px solid var(--orange);
-        background: rgba(242, 140, 69, 0.08);
-        color: #c5d0dc;
+        background: rgba(189, 87, 21, 0.07);
+        color: #405066;
         padding: 14px 18px;
         border-radius: 0 10px 10px 0;
         line-height: 1.55;
@@ -237,7 +248,7 @@ def render_overview() -> None:
 
 def render_dataset() -> None:
     page_heading(
-        "01 / SOURCE DATA",
+        "03 / SOURCE DATA",
         "The historical dataset",
         "A player-season table combining box-score production, efficiency, "
         "advanced metrics, team performance, and MVP voting results.",
@@ -328,7 +339,7 @@ def render_dataset() -> None:
 
 def render_modeling() -> None:
     page_heading(
-        "02 / MODEL",
+        "05 / MODEL",
         "Random Forest modeling",
         "A supervised regression model estimates historical MVP award share "
         "from player production and team context.",
@@ -415,10 +426,10 @@ def render_modeling() -> None:
 
 def render_results() -> None:
     page_heading(
-        "03 / RESULTS",
+        "01 / RESULTS",
         "Current candidate board",
-        "The three highest predicted award-share scores in the latest saved "
-        "prediction file.",
+        "Choose how many players to show from the latest saved prediction file, "
+        "ranked by predicted award share.",
     )
     predictions = read_csv(PREDICTIONS_PATH, "prediction results")
     required = {"player", "team_id", "predicted_award_share"}
@@ -427,22 +438,37 @@ def render_results() -> None:
         st.error(f"Prediction file is missing columns: {sorted(missing)}")
         st.stop()
 
-    top_three = predictions.nlargest(3, "predicted_award_share").reset_index(
-        drop=True
-    )
-    metric_columns = st.columns(3)
-    for rank, (_, row) in enumerate(top_three.iterrows(), start=1):
-        metric_columns[rank - 1].metric(
-            f"#{rank} · {row['player']} · {row['team_id']}",
-            f"{row['predicted_award_share']:.4f}",
-            "Predicted award share",
-        )
+    if predictions.empty:
+        st.info("There are no player predictions to display yet.")
+        return
 
-    chart_data = top_three.set_index("player")[["predicted_award_share"]]
-    st.subheader("Top three scores")
-    st.bar_chart(chart_data, width="stretch")
+    row_count = st.number_input(
+        "Number of top players to display",
+        min_value=1,
+        max_value=len(predictions),
+        value=min(10, len(predictions)),
+        step=1,
+        key="results_row_count",
+    )
+    top_players = predictions.nlargest(
+        int(row_count), "predicted_award_share"
+    ).reset_index(drop=True)
+    metric_columns = st.columns(3)
+    metric_columns[0].metric("Players shown", f"{len(top_players):,}")
+    metric_columns[1].metric(
+        "Highest predicted share",
+        f"{top_players.iloc[0]['predicted_award_share']:.4f}",
+    )
+    metric_columns[2].metric(
+        "Average shown score",
+        f"{top_players['predicted_award_share'].mean():.4f}",
+    )
+
+    chart_data = top_players.set_index("player")[["predicted_award_share"]]
+    st.subheader(f"Top {len(top_players)} predicted scores")
+    # st.bar_chart(chart_data, width="stretch")
     st.dataframe(
-        top_three[["player", "team_id", "predicted_award_share"]].rename(
+        top_players[["player", "team_id", "predicted_award_share"]].rename(
             columns={
                 "player": "Player",
                 "team_id": "Team",
@@ -548,11 +574,11 @@ st.sidebar.caption("A season-aware award-share modeling project")
 page = st.sidebar.radio(
     "Navigate",
     [
+        "Current results",
         "Overview",
         "Historical data",
-        "Random Forest",
-        "Current results",
         "Pipeline",
+        "Random Forest",
     ],
     label_visibility="collapsed",
 )
